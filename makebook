@@ -715,7 +715,7 @@ done
 echo "source=$sources" 
 
 # Recueil des textes
-sla2txt.php $sources -o book_all_texts.txt
+sla2data.php $sources -o book_all_texts.txt
 
 
 if [[ "$pdfignore" = "-pdfignore" ]] || [[ "$pdfignore" = "pdfignore" ]] || [[ "$searched" != '' ]] || [[ "$xmlsearched" != '' ]] || [[ "$syncopt" != '' ]]
