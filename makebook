@@ -712,6 +712,12 @@ do
 	listepdf="$listepdf $fic$pdfsuffix.pdf"
 done
 
+echo "source=$sources" 
+
+# Recueil des textes
+sla2txt.php $sources -o book_all_texts.txt
+
+
 if [[ "$pdfignore" = "-pdfignore" ]] || [[ "$pdfignore" = "pdfignore" ]] || [[ "$searched" != '' ]] || [[ "$xmlsearched" != '' ]] || [[ "$syncopt" != '' ]]
 then
 	echo "Done"
@@ -736,9 +742,6 @@ then
 	# à condition qu'on l'appelle en absolu :
 	/usr/bin/pdftk $listepdf cat output $output$pdfsuffix.pdf
 	
-	echo "source=$sources" 
-	sla2txt.php $sources -o book_txt.txt
-	
 	# sinon on peut le faire avec sejda
 	# echo "Avec sejda-console (http://sejda.org/)"
 	# sejda-console merge -f $listepdf -o $output$pdfsuffix.pdf
@@ -754,6 +757,7 @@ then
 		fi	
 	fi
 fi
+
 
 # création d'une version sans marge (marges enlevées à l'arrache pour l'instant) : 
 # un peu utile pour impression un peu plus grand en pleine page
