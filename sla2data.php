@@ -11,8 +11,9 @@
  *   un argument peut contenir plusieurs noms séparés par des espaces
  *   (« truc paf » -> truc/truc.sla et paf/paf.sla) ; les arguments vides sont ignorés.
  * - Extrait uniquement les textes des frames des pages (pas ceux des pages maîtres).
- * - Ignore un fichier dont l'élément <DOCUMENT> a un attribut KEYWORDS
- *   contenant « not_article ».
+ * - Ignore un SLA dont l'élément <DOCUMENT> a un attribut KEYWORDS
+ *   contenant « not_article », ou dont le dossier contient un fichier
+ *   not_article ou not_article.txt.
  * - Aucune mise en forme : un double saut de ligne à la fin de chaque paragraphe.
  * - Chaque article commence par le nom du fichier et une ligne « nombre de pages : N ».
  *   Entre deux articles, un séparateur est inséré
@@ -46,7 +47,8 @@ Usage : php {$script} [-o sortie.txt] fichier1.sla [fichier2.sla ...]
 
 Extrait le texte des frames de documents Scribus (.sla), hors pages maîtres,
 sans mise en forme, et l'écrit dans un fichier texte UTF-8.
-Un document dont KEYWORDS contient « not_article » est ignoré.
+Un SLA est ignoré si KEYWORDS contient « not_article »,
+ou si son dossier contient un fichier not_article ou not_article.txt.
 
 Options :
   -o, --output FICHIER   fichier de sortie (défaut : book_all_texts.txt ; "-" = sortie standard)
@@ -203,16 +205,6 @@ function extraireParagraphes(DOMElement $conteneur): array
 }
 
 /**
- * Vrai si le <DOCUMENT> a un attribut KEYWORDS qui contient « not_article ».
- */
-function estHorsArticle(DOMDocument $dom): bool
-{
-    $doc = $dom->getElementsByTagName('DOCUMENT')->item(0);
-    return $doc instanceof DOMElement
-        && str_contains($doc->getAttribute('KEYWORDS'), 'not_article');
-}
-
-/**
  * Retourne tous les paragraphes des frames des pages (hors pages maîtres)
  * d'un document déjà chargé, dans l'ordre du fichier.
  *
@@ -309,14 +301,6 @@ function resoudreArgument(string $arg): array
         }
     }
     return [$arg];
-}
-
-/**
- * Nom de dossier d'un SLA, sans extension.
- */
-function dossier_article_sla(string $chemin): string
-{
-    return (string) preg_replace('/\.sla(\.gz)?$/i', '', basename($chemin));
 }
 
 /**
@@ -423,9 +407,13 @@ foreach ($fichiers as $argument) {
 }
 
 foreach ($liste as $fichier) {
+    if (is_file(dirname($fichier) . '/not_article') || is_file(dirname($fichier) . '/not_article.txt')) {
+        continue;
+    }
     try {
         $dom = chargerSla($fichier);
-        if (estHorsArticle($dom)) {
+        $doc = $dom->getElementsByTagName('DOCUMENT')->item(0);
+        if ($doc instanceof DOMElement && str_contains($doc->getAttribute('KEYWORDS'), 'not_article')) {
             continue;
         }
         $paragraphes = extraireDocument($dom);
@@ -437,7 +425,7 @@ foreach ($liste as $fichier) {
     }
 
     $texte = implode("\n\n", $paragraphes);
-    $dossier = dossier_article_sla($fichier);
+    $dossier = (string) preg_replace('/\.sla(\.gz)?$/i', '', basename($fichier));
     $logo = chercher_logo_theme($fichier);
     $nom = basename($fichier);
     $info_logo = $logo !== null
