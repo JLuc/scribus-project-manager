@@ -12,10 +12,11 @@
  *   (« truc paf » -> truc/truc.sla et paf/paf.sla) ; les arguments vides sont ignorés.
  * - Extrait uniquement les textes des frames des pages (pas ceux des pages maîtres).
  * - Ignore un fichier dont l'élément <DOCUMENT> a un attribut KEYWORDS
- *   contenant « not_article »
+ *   contenant « not_article ».
  * - Aucune mise en forme : un double saut de ligne à la fin de chaque paragraphe.
  * - Entre les textes de deux fichiers différents, un séparateur est inséré
- *   (voir les constantes SEPARATEUR_AVANT / SEPARATEUR_APRES ci-dessous).
+ *   (voir les constantes SEPARATEUR_AVANT / SEPARATEUR_APRES ci-dessous),
+ *   suivi du nom du fichier et d'une ligne « nombre de pages : N ».
  */
 
 declare(strict_types=1);
@@ -87,6 +88,59 @@ function chargerSla(string $chemin): DOMDocument
         throw new RuntimeException('XML invalide : ' . $msg);
     }
     return $dom;
+}
+
+/**
+ * Retourne le nombre de pages d'un document Scribus (.sla ou .sla.gz).
+ * Les pages maîtresses (<MASTERPAGE>) ne sont pas comptées.
+ *
+ * @throws InvalidArgumentException si le fichier est illisible
+ * @throws RuntimeException si ce n'est pas un document Scribus valide
+ */
+function compterPagesScribus(string $fichier): int
+{
+    if (!is_file($fichier) || !is_readable($fichier)) {
+        throw new InvalidArgumentException("Fichier introuvable ou illisible : $fichier");
+    }
+
+    $ancienReglage = libxml_use_internal_errors(true);
+    libxml_clear_errors();
+    $reader = new XMLReader();
+
+    try {
+        // compress.zlib:// lit aussi bien les fichiers compressés que non compressés.
+        // LIBXML_PARSEHUGE : les images incorporées peuvent produire de très longs attributs.
+        if (!$reader->open('compress.zlib://' . $fichier, null, LIBXML_NONET | LIBXML_PARSEHUGE)) {
+            throw new RuntimeException("Impossible d'ouvrir : $fichier");
+        }
+
+        $pages = 0;
+
+        while ($reader->read()) {
+            if ($reader->nodeType !== XMLReader::ELEMENT) {
+                continue;
+            }
+
+            if ($reader->depth === 0 && !str_starts_with($reader->name, 'SCRIBUS')) {
+                throw new RuntimeException("Ce n'est pas un document Scribus : $fichier");
+            }
+
+            // SCRIBUSUTF8NEW (0) > DOCUMENT (1) > PAGE (2)
+            if ($reader->depth === 2 && $reader->name === 'PAGE') {
+                $pages++;
+            }
+        }
+
+        if (libxml_get_last_error() !== false) {
+            throw new RuntimeException("XML invalide : $fichier");
+        }
+
+        return $pages;
+    } finally {
+        $reader->close();
+        libxml_clear_errors();
+        libxml_use_internal_errors($ancienReglage);
+    }
 }
 
 /**
@@ -370,19 +424,20 @@ foreach ($fichiers as $argument) {
 foreach ($liste as $fichier) {
     try {
         $paragraphes = extraireDocument($fichier);
+        if ($paragraphes === null) {
+            continue;
+        }
+        $nbPages = compterPagesScribus($fichier);
     } catch (Throwable $e) {
         fwrite(STDERR, "Erreur sur « $fichier » : " . $e->getMessage() . "\n");
         $echecs++;
         continue;
     }
 
-    if ($paragraphes === null) {
-        continue;
-    }
-
     $texte = implode("\n\n", $paragraphes);
     if (!$premier) {
-        $resultat .= SEPARATEUR_AVANT . basename($fichier) . SEPARATEUR_APRES;
+        $resultat .= SEPARATEUR_AVANT . basename($fichier) . "\n"
+            . 'nombre de pages : ' . $nbPages . SEPARATEUR_APRES;
     }
     $resultat .= $texte;
     $premier = false;
