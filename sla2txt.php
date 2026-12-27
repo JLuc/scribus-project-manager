@@ -11,6 +11,8 @@
  *   un argument peut contenir plusieurs noms séparés par des espaces
  *   (« truc paf » -> truc/truc.sla et paf/paf.sla) ; les arguments vides sont ignorés.
  * - Extrait uniquement les textes des frames des pages (pas ceux des pages maîtres).
+ * - Ignore un fichier dont l'élément <DOCUMENT> a un attribut KEYWORDS
+ *   contenant « not_article »
  * - Aucune mise en forme : un double saut de ligne à la fin de chaque paragraphe.
  * - Entre les textes de deux fichiers différents, un séparateur est inséré
  *   (voir les constantes SEPARATEUR_AVANT / SEPARATEUR_APRES ci-dessous).
@@ -23,7 +25,7 @@ const SEPARATEUR_AVANT = "\n\n------------------------\n";
 const SEPARATEUR_APRES = "\n\n";
 
 // Fichier de sortie par défaut (dans le dossier courant)
-const SORTIE_PAR_DEFAUT = 'textes.txt';
+const SORTIE_PAR_DEFAUT = 'book_all_texts.txt';
 
 if (PHP_SAPI !== 'cli') {
     fwrite(STDERR, "Ce script doit être lancé depuis le terminal.\n");
@@ -38,6 +40,7 @@ Usage : php {$script} [-o sortie.txt] fichier1.sla [fichier2.sla ...]
 
 Extrait le texte des frames de documents Scribus (.sla), hors pages maîtres,
 sans mise en forme, et l'écrit dans un fichier texte UTF-8.
+Un document dont KEYWORDS contient « not_article » est ignoré.
 
 Options :
   -o, --output FICHIER   fichier de sortie (défaut : textes.txt ; "-" = sortie standard)
@@ -189,14 +192,34 @@ function extraireParagraphes(DOMElement $conteneur): array
 }
 
 /**
+ * Vrai si le <DOCUMENT> a un attribut KEYWORDS qui contient « not_article ».
+ */
+function estHorsArticle(DOMDocument $dom): bool
+{
+    $docs = $dom->getElementsByTagName('DOCUMENT');
+    if ($docs->length === 0) {
+        return false;
+    }
+    $doc = $docs->item(0);
+    if (!$doc instanceof DOMElement) {
+        return false;
+    }
+    return str_contains($doc->getAttribute('KEYWORDS'), 'not_article');
+}
+
+/**
  * Retourne tous les paragraphes des frames des pages (hors pages maîtres)
  * d'un document, dans l'ordre du fichier.
+ * Retourne null si le document est marqué « not_article ».
  *
- * @return string[]
+ * @return string[]|null
  */
-function extraireDocument(string $chemin): array
+function extraireDocument(string $chemin): ?array
 {
     $dom = chargerSla($chemin);
+    if (estHorsArticle($dom)) {
+        return null;
+    }
     $xpath = new DOMXPath($dom);
 
     // <StoryText> (formats récents) ou <PAGEOBJECT> contenant directement des <ITEXT> (anciens formats)
@@ -346,13 +369,18 @@ foreach ($fichiers as $argument) {
 
 foreach ($liste as $fichier) {
     try {
-        $texte = implode("\n\n", extraireDocument($fichier));
+        $paragraphes = extraireDocument($fichier);
     } catch (Throwable $e) {
         fwrite(STDERR, "Erreur sur « $fichier » : " . $e->getMessage() . "\n");
         $echecs++;
         continue;
     }
 
+    if ($paragraphes === null) {
+        continue;
+    }
+
+    $texte = implode("\n\n", $paragraphes);
     if (!$premier) {
         $resultat .= SEPARATEUR_AVANT . basename($fichier) . SEPARATEUR_APRES;
     }
@@ -360,7 +388,7 @@ foreach ($liste as $fichier) {
     $premier = false;
 }
 
-if ($premier) {
+if ($premier && $echecs === count($liste)) {
     fwrite(STDERR, "Aucun fichier n'a pu être traité.\n");
     exit(1);
 }
